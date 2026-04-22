@@ -1,0 +1,782 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>동작구 마을 탐험 마스터 RPG - 학생 에디션</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@400;700&display=swap');
+
+        :root {
+            --rpg-gold: #ffd700;
+            --rpg-blue: #0047ab;
+            --rpg-dark: #0f172a;
+        }
+
+        body {
+            margin: 0; padding: 0; overflow: hidden;
+            background-color: var(--rpg-dark);
+            font-family: 'Noto Sans KR', sans-serif;
+            user-select: none;
+            touch-action: none;
+        }
+
+        .title-font { font-family: 'Black Han Sans', sans-serif; }
+
+        .rpg-panel {
+            background: linear-gradient(135deg, rgba(30, 41, 59, 0.98), rgba(15, 23, 42, 0.98));
+            border: 3px solid var(--rpg-gold);
+            box-shadow: 0 0 25px rgba(251, 191, 36, 0.6), inset 0 0 15px rgba(0,0,0,0.8);
+            border-radius: 12px;
+            color: white;
+        }
+
+        .btn-rpg {
+            background: linear-gradient(to bottom, #f59e0b, #b45309);
+            border: 2px solid #78350f;
+            color: #fff;
+            font-weight: bold;
+            transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+            cursor: pointer;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.8);
+        }
+
+        .btn-rpg:hover { filter: brightness(1.2); transform: translateY(-3px); box-shadow: 0 5px 15px rgba(0,0,0,0.4); }
+        .btn-rpg:active { transform: translateY(0); }
+
+        #game-canvas { display: block; }
+
+        .modal-overlay {
+            position: fixed; inset: 0; background: rgba(0,0,0,0.92);
+            display: none; align-items: center; justify-content: center; z-index: 50;
+        }
+
+        #location-badge {
+            position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+            z-index: 20; padding: 12px 40px;
+            background: rgba(0,0,0,0.8); border: 3px solid var(--rpg-gold);
+            border-radius: 50px; box-shadow: 0 0 20px rgba(255, 215, 0, 0.4);
+            pointer-events: none; transition: all 0.5s;
+        }
+
+        #mobile-controls {
+            position: fixed; bottom: 30px; left: 30px;
+            z-index: 100; display: none;
+        }
+
+        .d-btn {
+            width: 65px; height: 65px; background: rgba(255,255,255,0.15);
+            border: 2px solid var(--rpg-gold); border-radius: 15px;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 24px; color: white; touch-action: none;
+            backdrop-filter: blur(5px);
+        }
+
+        .d-btn:active { background: rgba(251, 191, 36, 0.6); transform: scale(0.9); }
+
+        @keyframes floatAnim { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-15px); } }
+        .animate-float { animation: floatAnim 2s infinite ease-in-out; }
+
+        @keyframes particleMove {
+            0% { transform: translate(0, 0) scale(1.5); opacity: 1; }
+            100% { transform: translate(var(--tx), var(--ty)) scale(0); opacity: 0; }
+        }
+        .particle { position: fixed; pointer-events: none; z-index: 120; animation: particleMove 1s forwards ease-out; }
+
+        .shake-screen { animation: shakeEffect 0.5s cubic-bezier(.36,.07,.19,.97) both; }
+        @keyframes shakeEffect { 10%, 90% { transform: translate3d(-2px, 0, 0); } 20%, 80% { transform: translate3d(2px, 0, 0); } 30%, 50%, 70% { transform: translate3d(-4px, 0, 0); } 40%, 60% { transform: translate3d(4px, 0, 0); } }
+    </style>
+</head>
+<body>
+
+<div id="transition-layer" class="fixed inset-0 bg-black z-[100] flex items-center justify-center opacity-0 pointer-events-none transition-opacity duration-700">
+    <div class="text-white text-3xl title-font animate-pulse">마을의 풍경이 바뀝니다...</div>
+</div>
+
+<div id="location-badge" class="hidden">
+    <div class="flex items-center space-x-3">
+        <span class="text-2xl">📍</span>
+        <span id="current-location-name" class="title-font text-2xl text-yellow-400">노량진동</span>
+    </div>
+</div>
+
+<div id="reward-box" class="fixed top-[15%] left-1/2 -translate-x-1/2 z-[110] hidden">
+    <div class="rpg-panel p-6 border-4 border-yellow-400 text-center bg-black/95">
+        <div class="text-yellow-400 font-bold text-xl mb-1 text-center">🎁 보물 획득!</div>
+        <div id="reward-name" class="text-white text-3xl font-bold mb-1 text-center">아이템명</div>
+    </div>
+</div>
+
+<div id="ui-layer" class="fixed inset-0 pointer-events-none z-10">
+    <!-- 메인 메뉴 -->
+    <div id="start-screen" class="absolute inset-0 flex items-center justify-center bg-slate-900 pointer-events-auto">
+        <div class="rpg-panel p-10 max-w-xl w-full text-center">
+            <h1 class="title-font text-7xl mb-4 text-yellow-400 drop-shadow-2xl">동작 잇다</h1>
+            <p class="text-yellow-100 mb-8 opacity-80 text-lg font-bold italic">마을의 목소리에 귀를 기울이는 학생들의 탐험</p>
+            <div class="space-y-6">
+                <input type="text" id="player-name" placeholder="이름을 입력하세요" class="w-full p-4 bg-slate-800 border-2 border-yellow-600 rounded text-white text-center text-xl outline-none focus:border-yellow-400 transition-all">
+                <div class="flex justify-around gap-2">
+                    <button id="diff-low" class="btn-rpg flex-1 py-3">초등</button>
+                    <button id="diff-mid" class="btn-rpg flex-1 py-3 ring-4 ring-yellow-400">중등</button>
+                    <button id="diff-high" class="btn-rpg flex-1 py-3">고등</button>
+                </div>
+                <button id="start-pet-btn" class="btn-rpg w-full py-6 text-3xl mt-4 shadow-lg">모험의 서 열기</button>
+                <button id="help-btn" class="text-gray-400 underline text-sm pointer-events-auto">게임 방법 도움말</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- HUD -->
+    <div id="hud" class="absolute top-4 left-4 right-4 flex justify-between hidden">
+        <div class="flex items-center space-x-3 pointer-events-auto">
+            <div class="relative">
+                <canvas id="hud-avatar-canvas" width="100" height="100" class="bg-slate-800 border-4 border-yellow-500 rounded-full shadow-2xl cursor-pointer hover:scale-105 transition-transform"></canvas>
+                <div class="absolute -bottom-1 -right-1 bg-yellow-400 text-black text-xs font-bold px-2 py-0.5 rounded-full border-2 border-black">Lv.<span id="hud-level">1</span></div>
+            </div>
+            <div class="rpg-panel px-5 py-2 h-[100px] flex flex-col justify-center min-w-[200px]">
+                <div id="hud-name-txt" class="text-lg font-bold text-yellow-100 mb-1 truncate">Adventurer</div>
+                <div class="w-full h-2.5 bg-slate-700 rounded-full overflow-hidden mb-2 border border-black/30">
+                    <div id="exp-bar" class="h-full bg-gradient-to-r from-yellow-600 to-yellow-300 transition-all duration-1000" style="width: 0%"></div>
+                </div>
+                <div class="flex items-center space-x-2">
+                    <span id="hud-pet-icon" class="text-2xl">🐾</span>
+                    <div class="flex-grow">
+                        <div class="flex justify-between text-[10px] font-bold text-gray-300 mb-1 uppercase tracking-tighter">
+                            <span><span id="hud-pet-name">멍뭉이</span></span>
+                            <span class="text-pink-400">BOND <span id="hud-pet-affinity">0</span>%</span>
+                        </div>
+                        <div class="w-full h-2 bg-slate-700 rounded-full overflow-hidden">
+                            <div id="affinity-bar" class="h-full bg-gradient-to-r from-pink-600 to-pink-300 transition-all duration-700" style="width: 0%"></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="flex space-x-2 pointer-events-auto h-12 mt-4">
+            <button id="map-btn-hud" class="btn-rpg px-4 py-2 text-xs">🗺️ 지도</button>
+            <button id="inv-btn-hud" class="btn-rpg px-4 py-2 text-xs">🎒 가방</button>
+            <button id="help-btn-hud" class="btn-rpg px-4 py-2 text-xs bg-blue-900">❓ 도움말</button>
+            <button id="main-btn-hud" class="btn-rpg px-4 py-2 text-xs bg-red-900">🏠 메인</button>
+        </div>
+    </div>
+
+    <!-- 대화창 -->
+    <div id="dialog-box" class="absolute bottom-10 left-1/2 -translate-x-1/2 w-11/12 max-w-4xl rpg-panel p-8 hidden pointer-events-auto">
+        <div id="dialog-name" class="text-yellow-400 font-bold text-2xl mb-1 border-b border-yellow-900 pb-2">NPC 이름</div>
+        <div id="dialog-text" class="text-white text-xl leading-relaxed min-h-[80px] pt-2">대화...</div>
+        <div class="text-right text-yellow-600 text-sm animate-pulse mt-4">▼ 클릭하여 대화 진행</div>
+    </div>
+
+    <!-- 퀴즈창 -->
+    <div id="quiz-box" class="absolute inset-0 flex items-center justify-center bg-black/95 hidden pointer-events-auto">
+        <div class="rpg-panel p-12 max-w-2xl w-full text-center">
+            <div id="quiz-question" class="text-3xl font-bold mb-10 text-white leading-tight">질문 내용</div>
+            <div id="quiz-options" class="space-y-4"></div>
+            <div id="quiz-feedback" class="mt-8 text-red-500 font-bold hidden animate-bounce">조금 더 신중하게 생각해보세요!</div>
+        </div>
+    </div>
+</div>
+
+<!-- 모바일 컨트롤 -->
+<div id="mobile-controls">
+    <div class="flex flex-col items-center">
+        <div class="d-btn mb-2" id="m-up">▲</div>
+        <div class="flex space-x-2">
+            <div class="d-btn" id="m-left">◀</div>
+            <div class="d-btn" id="m-down">▼</div>
+            <div class="d-btn" id="m-right">▶</div>
+        </div>
+    </div>
+</div>
+
+<!-- 가방 모달 -->
+<div id="inventory-modal" class="modal-overlay">
+    <div class="rpg-panel p-8 max-w-5xl w-full m-4 pointer-events-auto" id="inv-modal-content">
+        <div class="flex justify-between items-center mb-8">
+            <h2 class="title-font text-4xl text-yellow-400">🎒 모험의 가방 및 펫</h2>
+            <button id="close-inv-btn" class="text-gray-400 hover:text-white text-4xl">✕</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-10">
+            <div class="bg-black/60 p-6 rounded-xl flex flex-col h-[450px]">
+                <h3 class="text-yellow-500 font-bold mb-4 border-b border-yellow-900 pb-2 text-center">수집한 보물</h3>
+                <div id="item-grid" class="grid grid-cols-4 gap-3 overflow-y-auto p-2 flex-grow"></div>
+                <div id="item-detail" class="mt-4 p-4 bg-slate-800 border-2 border-yellow-700 rounded-lg hidden">
+                    <div id="detail-name" class="font-bold text-yellow-400 text-xl mb-1 text-center">아이템명</div>
+                    <div id="detail-desc" class="text-sm text-gray-300 italic mb-4 text-center">설명</div>
+                    <button id="use-btn" class="btn-rpg w-full py-3 text-lg">아이템 선물하기</button>
+                </div>
+            </div>
+            <div class="bg-black/60 p-6 rounded-xl text-center flex flex-col justify-center relative overflow-hidden">
+                <div id="pet-display-icon" class="text-9xl mb-6 animate-float origin-center transition-all duration-500">🐾</div>
+                <div class="font-bold text-3xl text-white mb-2"><span id="pet-display-name">이름</span></div>
+                <div class="text-lg text-gray-400 mb-6">친밀도: <span id="pet-affinity-val" class="text-yellow-400 font-bold text-2xl">0</span> / 100</div>
+                <div id="pet-action-grid" class="grid grid-cols-2 gap-3 mb-6 px-4"></div>
+                <div id="pet-bubble" class="p-4 bg-yellow-900/30 border border-yellow-700 rounded-2xl text-yellow-100 italic min-h-[60px] flex items-center justify-center">"함께라서 기뻐요!"</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="ending-modal" class="modal-overlay">
+    <div class="rpg-panel p-16 max-w-3xl w-full text-center shadow-2xl">
+        <div class="text-8xl mb-8">🎖️</div>
+        <h2 class="title-font text-6xl text-yellow-400 mb-6">동작구 마스터 등극!</h2>
+        <p class="text-2xl text-white mb-12 leading-relaxed">축하합니다! <span id="ending-player-name" class="font-bold text-yellow-300"></span>님,<br>모든 마을의 역사를 완수하셨습니다!</p>
+        <div class="flex flex-col space-y-4">
+            <button id="ending-home-btn" class="btn-rpg py-5 text-2xl">메인으로 돌아가기</button>
+            <button id="btn-challenge" class="btn-rpg py-5 text-2xl bg-blue-700">다음 난이도 도전</button>
+        </div>
+    </div>
+</div>
+
+<div id="map-modal" class="modal-overlay">
+    <div class="rpg-panel p-6 max-w-4xl w-full m-4 pointer-events-auto">
+        <h2 class="title-font text-3xl text-yellow-400 mb-4">🗺️ 동작구 월드맵</h2>
+        <canvas id="world-map-canvas" class="bg-slate-800 rounded w-full h-[450px] border border-slate-700"></canvas>
+        <button id="close-map-btn" class="btn-rpg w-full py-3 mt-4">닫기</button>
+    </div>
+</div>
+
+<canvas id="game-canvas"></canvas>
+
+<script>
+    // --- [1] 데이터 및 상태 정의 (window 객체에 바인딩하여 안전성 확보) ---
+    
+    window.state = {
+        active: false,
+        difficulty: 'mid',
+        player: { name: '모험가', x: 0, y: 0, level: 1, exp: 0, speed: 6, inventory: [], solvedNpcs: [] },
+        pet: { type: 'dog', icon: '🐕', name: '멍뭉이', affinity: 0, level: 1 },
+        itemsUsedTotal: 0,
+        currentArea: '노량진동',
+        keys: {},
+        selectedItemIdx: -1
+    };
+
+    window.itemLibrary = {
+        '싱싱한 도미': { d: '노량진 수산시장에서 얻은 싱싱한 도미입니다.', e: '반짝반짝 하트 이펙트와 함께 친밀도 대폭 상승!' },
+        '달콤한 합격엿': { d: '수험생들의 간절함이 담긴 달콤한 선물입니다.', e: '펫이 기운을 내어 화려한 춤을 춥니다!' },
+        '충절의 뱃지': { d: '사육신의 고귀한 정신이 깃든 명예 뱃지입니다.', e: '펫이 늠름해지며 반짝이는 별이 쏟아집니다.' },
+        '보라매 모형 비행기': { d: '하늘을 꿈꾸던 보라매의 역사가 담긴 모형입니다.', e: '펫이 비행기를 쫓아 하늘 높이 비행쇼를 펼칠까요?' },
+        '성대골 햇살전구': { d: '에너지 자립 마을의 밝은 지혜를 담은 전구입니다.', e: '화면 전체가 환해지며 펫 주변이 빛납니다.' },
+        '효사정 인절미': { d: '부모님을 생각하는 본동의 따뜻한 마음이 담긴 떡입니다.', e: '펫이 맛있게 먹으며 사랑스러운 반응을 보여요.' },
+        '현충원 무궁화': { d: '호국 영령의 숭고한 정신을 상징하는 꽃입니다.', e: '펫 주위에 아름다운 파티클이 흩날립니다.' }
+    };
+
+    window.areaMap = {
+        '노량진동': { n: null, s: '상도동', w: '대방동', e: '본동', color: '#1a365d', theme: 'river', npcs: [
+            { id: 'n1', x: 250, y: 300, icon: '👨‍🍳', name: '나루터 상인', role: '시장지기', dialog: '옛날 이곳 강가에는 백로가 유난히 많아 "백로가 노니는 돌"이라 불렀답니다. 그 이름의 유래가 된 마을 이름을 아시나요?', quiz: { q: '노량진의 옛 이름인 "노들나루"에서 "노들"이 뜻하는 바는?', a: ['백로가 노니는 돌', '노란 들판', '노 젓는 사공'], c: 0, item: '싱싱한 도미' } },
+            { id: 'n2', x: 650, y: 450, icon: '👨‍🎓', name: '사육신 가이드', role: '역사학자', dialog: '조선의 어린 국왕을 위해 목숨을 아끼지 않았던 여섯 충신의 묘역이 이 동네의 자부심입니다.', quiz: { q: '사육신이 끝까지 충절을 지키고자 했던 조선의 임금은?', a: ['단종', '성종', '연산군'], c: 0, item: '달콤한 합격엿' } },
+            { id: 'n3', x: 400, y: 550, icon: '👵', name: '정자 해설사', role: '전문가', dialog: '한강의 풍광이 빼어나서 정조 대왕께서 화성 행차 때 머무르시며 "용과 봉황이 노닌다"는 뜻의 정자를 지으셨죠.', quiz: { q: '정조가 쉬어갔던 노량진 소재의 정자 이름은?', a: ['용양봉저정', '부용정', '남한산성'], c: 0, item: '충절의 뱃지' } }
+        ]},
+        '대방동': { n: null, s: '신대방동', w: null, e: '노량진동', color: '#334155', theme: 'military', npcs: [
+            { id: 'd1', x: 350, y: 350, icon: '👨‍✈️', name: '공군 예비역', role: '교관', dialog: '보라매공원 자리는 1985년까지 하늘의 용사들을 양성하던 학교가 있던 자리였단다!', quiz: { q: '대방동 보라매공원 자리에 과거 위치했던 군 교육 기관은?', a: ['해군사관학교', '공군사관학교', '육군사관학교'], c: 1, item: '보라매 모형 비행기' } },
+            { id: 'd2', x: 650, y: 250, icon: '👷', name: '벙커 관리원', role: '창의활동가', dialog: '지하 깊숙이 방공호로 쓰이던 공간이 지금은 청소년들의 창의적인 놀이터가 되었죠.', quiz: { q: '대방동 지하의 옛 벙커를 활용한 청소년 창의 체험 공간의 이름은?', a: ['대방벙커', '보라매벙커', '동작벙커'], c: 0, item: '보라매 모형 비행기' } },
+            { id: 'd3', x: 150, y: 500, icon: '👩‍🏫', name: '살림 활동가', role: '사회복지', dialog: '여성들의 창업과 활동을 돕는 복합시설 "스페이스 살림"이 우리 동네 대방역 근처에 있어요.', quiz: { q: '여성 가족 복합 시설로 대방역 인근에 위치한 곳의 정식 명칭은?', a: ['스페이스 살림', '성대골마을', '보라매센터'], c: 0, item: '보라매 모형 비행기' } }
+        ]},
+        '상도동': { n: '노량진동', s: '사당동', w: '신대방동', e: '동작동', color: '#064e3b', theme: 'green', npcs: [
+            { id: 's1', x: 400, y: 300, icon: '♻️', name: '성대골 이장님', role: '에너지활동가', dialog: '기후 위기에 대응하기 위해 마을 주민들이 스스로 에너지를 절약하고 태양광 발전을 하는 마을입니다.', quiz: { q: '상도동의 민간 주도 에너지 자립 마을의 공동체 이름은?', a: ['성대골', '양지마을', '해빛마을'], c: 0, item: '성대골 햇살전구' } },
+            { id: 's2', x: 650, y: 450, icon: '👸', name: '김마리아 지기', role: '역사 연구원', dialog: '숭실대학교 캠퍼스에는 일제 강점기 불굴의 투지로 독립을 외쳤던 여성 영웅의 자취가 있습니다.', quiz: { q: '동작구 출신 여성 독립운동가로 숭실대와 인연이 깊은 분은?', a: ['유관순', '김마리아', '신사임당'], c: 1, item: '충절의 뱃지' } },
+            { id: 's3', x: 150, y: 550, icon: '🌲', name: '숲지기', role: '해설사', dialog: '우리 동네 뒷산 봉우리는 옛 사신들이 한양에 들어올 때 임금이 계신 궁을 향해 인사를 하던 곳이었지.', quiz: { q: '상도동 뒤편 산의 명칭으로 충절의 의미가 깃든 곳은?', a: ['국사봉', '관악산', '남산'], c: 0, item: '성대골 햇살전구' } }
+        ]},
+        '흑석동': { n: null, s: '동작동', w: '본동', e: '동작동', color: '#1e1b4b', theme: 'memory', npcs: [
+            { id: 'h1', x: 450, y: 400, icon: '🎖️', name: '현충원 가이드', role: '수호자', dialog: '조국을 지키기 위해 희생하신 영웅들이 평안히 잠드신 국가 지정 성스러운 묘역입니다.', quiz: { q: '흑석동에 위치한 호국 영령의 안식처인 국립 묘지 이름은?', a: ['국립서울현충원', '독립기념관', '중앙박물관'], c: 0, item: '현충원 무궁화' } },
+            { id: 'h2', x: 750, y: 250, icon: '👵', name: '흑석 어르신', role: '토박이', dialog: '우리 동네는 옛날부터 검은색을 띤 특이한 돌이 많이 나는 마을이라서 이런 이름이 붙었단다.', quiz: { q: '흑석동 지명의 유래가 된 돌의 고유한 색깔은 무엇일까요?', a: ['붉은색', '검은색', '금색'], c: 1, item: '현충원 무궁화' } },
+            { id: 'h3', x: 200, y: 200, icon: '🚶', name: '정재수 길 산책객', role: '주민', dialog: '추운 겨울날 부모님을 향한 뜨거운 효심을 보여준 소년의 이름을 딴 산책로가 조성되어 있습니다.', quiz: { q: '흑석동의 역사 산책길 이름 중 하나인 효자의 이름은?', a: ['정재수', '홍길동', '김철수'], c: 0, item: '현충원 무궁화' } }
+        ]},
+        '본동': { n: null, s: '상도동', w: '노량진동', e: '흑석동', color: '#0f172a', theme: 'root', npcs: [
+            { id: 'b1', x: 300, y: 300, icon: '👴', name: '본동 어르신', role: '주민', dialog: '효를 실천한 자식들의 정성이 담긴 아름다운 정자가 한강변 절벽 위에 세워져 있답니다.', quiz: { q: '본동에 위치한 부모님에 대한 효심을 기리는 정자의 이름은?', a: ['효사정', '정자각', '망우정'], c: 0, item: '효사정 인절미' } },
+            { id: 'b2', x: 600, y: 500, icon: '🚣', name: '나루터 어부', role: '사공', dialog: '옛날 한강을 가로지르는 나루터들 중 가장 번성했던 곳이 바로 우리 마을 근처였지.', quiz: { q: '본동 한강 부근에 위치했던 옛 큰 나루터의 이름은?', a: ['노들나루', '양화나루', '광나루'], c: 0, item: '효사정 인절미' } },
+            { id: 'b3', x: 750, y: 200, icon: '📸', name: '카페 작가', role: '예술가', dialog: '본동 카페 리버뷰에 오면 동작구의 집들이 산비탈을 따라 층층이 쌓인 비경을 볼 수 있습니다.', quiz: { q: '본동 카페 리버뷰에서 가장 아름답게 조망할 수 있는 강은?', a: ['한강', '금강', '낙동강'], c: 0, item: '효사정 인절미' } }
+        ]},
+        '신대방동': { n: '대방동', s: null, w: null, e: '상도동', color: '#065f46', theme: 'park', npcs: [
+            { id: 'sd1', x: 400, y: 350, icon: '☁️', name: '기상청 연구원', role: '과학자', dialog: '우리나라 모든 날씨 정보를 과학적으로 분석하고 예보하는 국가 기관이 이 마을에 있습니다.', quiz: { q: '신대방동에 위치한 날씨 관측 및 예보 국가 기관의 이름은?', a: ['통계청', '기상청', '환경청'], c: 1, item: '성대골 햇살전구' } },
+            { id: 'sd2', x: 150, y: 550, icon: '🏥', name: '병원 봉사자', role: '의료 가이드', dialog: '보라매공원 옆에 위치하여 시민들의 건강과 행복을 위해 헌신하는 서울시립 병원입니다.', quiz: { q: '신대방동 보라매공원 옆에 있는 시립 병원의 명칭은?', a: ['보라매병원', '서울대병원', '강남병원'], c: 0, item: '성대골 햇살전구' } },
+            { id: 'sd3', x: 700, y: 200, icon: '🌲', name: '숲 해설가', role: '가이드', dialog: '공원 안의 커다란 호수는 과거 공군사관학교 생도들의 훈련 장소였으며 지금은 시민들의 쉼터입니다.', quiz: { q: '신대방동 보라매공원 중앙에 위치한 큰 호수 이름은?', a: ['옥만호', '석촌호', '일감호'], c: 0, item: '성대골 햇살전구' } }
+        ]},
+        '사당동': { n: '상도동', s: null, w: '신대방동', e: '동작동', color: '#4c1d95', theme: 'art', npcs: [
+            { id: 'sa1', x: 500, y: 450, icon: '🎭', name: '남사당패 단장', role: '예술가', dialog: '신명나게 춤추고 연주하던 유랑 예술 집단의 이름에서 우리 동네 이름의 유래 중 하나가 나왔죠.', quiz: { q: '사당동 지명의 유래와 관련이 깊은 유랑 민속 예술 집단은?', a: ['풍물패', '남사당패', '탈춤패'], c: 1, item: '충절의 뱃지' } },
+            { id: 'sa2', x: 200, y: 250, icon: '🚶', name: '관악산 등산객', role: '주민', dialog: '사당역은 2호선과 4호선의 요지이자, 서울 남부를 굽어보는 명산으로 오르는 길목입니다.', quiz: { q: '사당동과 관악구를 가로지르는 서울 남부의 명산 이름은?', a: ['북한산', '관악산', '남산'], c: 1, item: '충절의 뱃지' } },
+            { id: 'sa3', x: 750, y: 500, icon: '👷', name: '역사 관리원', role: '전문가', dialog: '조선시대 우리 마을에는 "서쪽에 있는 연못"이라는 뜻의 거대 인공 저수지가 있었다고 전해집니다.', quiz: { q: '사당동에 과거 존재했던 큰 인공 연못의 명칭은?', a: ['서지', '동지', '남지'], c: 0, item: '충절의 뱃지' } }
+        ]},
+        '동작동': { n: '흑석동', s: '사당동', w: '상도동', e: null, color: '#312e81', theme: 'path', npcs: [
+            { id: 'dj1', x: 450, y: 400, icon: '🚣', name: '동작나루 사공', role: '사공', dialog: '동작구의 명칭이 바로 이곳의 나루터 이름에서 유래되었단다. 도성으로 통하는 정말 중요한 관문이었지.', quiz: { q: '동작구라는 명칭의 뿌리가 된 옛 나루터의 이름은?', a: ['노량진', '동작나루', '흑석진'], c: 1, item: '충절의 뱃지' } },
+            { id: 'dj2', x: 200, y: 500, icon: '🌾', name: '갯마을 주민', role: '주민', dialog: '동작동 근처 갯마을은 우리 지역의 서정적인 옛 풍경을 담은 영화와 소설의 무대이기도 합니다.', quiz: { q: '오영수 원작의 소설과 영화 "갯마을"의 배경이 된 동네는?', a: ['동작동', '흑석동', '본동'], c: 0, item: '충절의 뱃지' } },
+            { id: 'dj3', x: 700, y: 200, icon: '🌲', name: '서달산 산지기', role: '관리원', dialog: '우리 동네 뒤편 산길은 동작충효길의 백미로 주민들이 사랑하는 울창한 숲길입니다.', quiz: { q: '동작동과 흑석동을 잇는 산으로 산림욕하기 좋은 곳의 이름은?', a: ['서달산', '우면산', '인왕산'], c: 0, item: '충절의 뱃지' } }
+        ]}
+    };
+
+    window.petActions = {
+        dog: ['쓰다듬기', '공놀이', '간식주기', '손!', '빵야!', '터그놀이', '원반던지기', '산책하기', '충성!'],
+        cat: ['그루밍', '츄르주기', '낚싯대놀이', '꾹꾹이', '하악질', '박스들어가기', '냥펀치', '레이저포인터', '무릎냥'],
+        bird: ['노래하기', '날개짓', '말가르치기', '어깨앉기', '비행쇼', '해바라기씨', '거울보기', '춤추기', '머리얹기']
+    };
+
+    // --- [2] 27종 프리미엄 펫 애니메이션 로직 ---
+
+    window.petInteraction = function(action, idx) {
+        const bubble = document.getElementById('pet-bubble');
+        const icon = document.getElementById('pet-display-icon');
+        const petType = window.state.pet.type;
+        
+        icon.className = 'text-9xl mb-6 origin-center transition-all';
+        icon.style.transition = 'all 0.8s cubic-bezier(0.175, 0.885, 0.32, 1.275)';
+
+        let pType = 'spark';
+
+        // 27종 중복 없는 수제 애니메이션 연출
+        if (petType === 'dog') {
+            if(action === '쓰다듬기') { icon.style.transform = "rotate(-15deg) scale(1.15)"; pType = 'heart'; }
+            else if(action === '공놀이') { icon.style.transform = "translateY(-350px) rotate(720deg)"; setTimeout(() => { icon.style.transform="scaleY(0.4) scaleX(1.4)"; }, 450); pType = 'spark'; }
+            else if(action === '간식주기') { icon.style.transform = "scale(2) translate(10px, 0)"; pType = 'spark'; }
+            else if(action === '손!') { icon.style.transform = "translate(-60px, -40px) rotate(-20deg)"; pType = 'star'; }
+            else if(action === '빵야!') { icon.style.transform = "rotate(90deg) translateY(80px) scale(0.9)"; pType = 'magic'; }
+            else if(action === '터그놀이') { document.body.classList.add('shake-screen'); setTimeout(() => document.body.classList.remove('shake-screen'), 600); pType = 'magic'; }
+            else if(action === '원반던지기') { icon.style.transform = "translateX(600px) rotate(1440deg) scale(0.1)"; pType = 'win'; }
+            else if(action === '산책하기') { icon.style.transform = "translateX(-800px)"; setTimeout(() => { icon.style.transform="translateX(0) rotateY(180deg)"; }, 800); pType = 'heart'; }
+            else if(action === '충성!') { icon.style.transform = "scale(1.8) translateY(-40px) rotate(-5deg)"; pType = 'win'; }
+        } else if (petType === 'cat') {
+            if(action === '그루밍') { icon.style.transform = "rotateY(180deg) scale(1.05)"; pType = 'bubble'; }
+            else if(action === '츄르주기') { icon.style.transform = "scale(2.2) skewX(15deg)"; pType = 'heart'; }
+            else if(action === '낚싯대놀이') { icon.style.transform = "translateY(-200px) translateX(-50px) rotate(-30deg)"; pType = 'spark'; }
+            else if(action === '꾹꾹이') { icon.style.transform = "scaleX(1.5) scaleY(0.7)"; pType = 'bubble'; }
+            else if(action === '하악질') { document.body.style.filter = "invert(0.6)"; setTimeout(() => document.body.style.filter="", 600); pType = 'magic'; }
+            else if(action === '박스들어가기') { icon.style.transform = "translateY(200px) scale(0)"; pType = 'magic'; }
+            else if(action === '냥펀치') { icon.style.transform = "scale(2) translateX(-100px)"; window.createParticles(window.innerWidth/2, window.innerHeight/2, 'spark'); pType = 'magic'; }
+            else if(action === '레이저포인터') { icon.style.transform = "translate(400px, -400px) scale(0.3)"; pType = 'star'; }
+            else if(action === '무릎냥') { icon.style.transform = "scale(0.75) translateY(60px) rotate(10deg)"; pType = 'heart'; }
+        } else if (petType === 'bird') {
+            if(action === '노래하기') { icon.style.transform = "scale(1.4) skewY(-15deg)"; pType = 'music'; }
+            else if(action === '날개짓') { icon.style.transform = "scaleX(3) scaleY(0.8)"; pType = 'spark'; }
+            else if(action === '말가르치기') { icon.style.transform = "rotate(-720deg)"; pType = 'music'; }
+            else if(action === '어깨앉기') { icon.style.transform = "translate(-200px, 100px) scale(0.4)"; pType = 'heart'; }
+            else if(action === '비행쇼') { icon.style.transform = "translate(500px, -500px) rotate(1440deg) scale(0.05)"; pType = 'win'; }
+            else if(action === '해바라기씨') { icon.style.transform = "scale(1.6) rotate(180deg)"; pType = 'spark'; }
+            else if(action === '거울보기') { icon.style.transform = "rotateY(180deg) translate(100px, 0)"; pType = 'star'; }
+            else if(action === '춤추기') { icon.style.transform = "translateY(-100px) rotate(1080deg)"; pType = 'music'; }
+            else if(action === '머리얹기') { icon.style.transform = "translate(0, -200px) scale(0.3)"; pType = 'heart'; }
+        }
+
+        setTimeout(() => { icon.style.transform = ""; }, 1600);
+        bubble.innerText = "\"" + action + " 중! " + window.state.pet.name + "의 기분이 최고조입니다!\"";
+        window.state.pet.affinity = Math.min(100, window.state.pet.affinity + 5);
+        if(window.state.pet.affinity >= 100) { window.state.pet.affinity = 0; window.state.pet.level++; }
+        window.createParticles(window.innerWidth/2 + 250, window.innerHeight/2, pType);
+        window.updateHUD();
+    };
+
+    // --- [3] 학생 캐릭터 드로잉 및 시스템 함수 ---
+
+    window.drawStudentCharacter = function(targetCtx, x, y, difficulty, scale=1) {
+        targetCtx.save();
+        targetCtx.translate(x, y);
+        targetCtx.scale(scale, scale);
+
+        // Shadow
+        targetCtx.fillStyle = 'rgba(0,0,0,0.2)';
+        targetCtx.beginPath(); targetCtx.ellipse(0, 35, 25, 8, 0, 0, Math.PI*2); targetCtx.fill();
+
+        // 1. Body & Outfit (초/중/고 차등 디자인)
+        if (difficulty === 'low') { // 초등: 사복 + 노란 가방
+            targetCtx.fillStyle = '#fef08a'; // Bag
+            targetCtx.fillRect(-22, -10, 44, 45);
+            targetCtx.fillStyle = '#60a5fa'; // Blue shirt
+            targetCtx.fillRect(-16, -12, 32, 45);
+            targetCtx.fillStyle = '#ef4444'; // Red pants
+            targetCtx.fillRect(-16, 20, 32, 15);
+        } else if (difficulty === 'mid') { // 중등: 교복 조끼 + 회색 가방
+            targetCtx.fillStyle = '#475569'; // Grey bag
+            targetCtx.fillRect(-24, -12, 48, 45);
+            targetCtx.fillStyle = '#f8fafc'; // White shirt
+            targetCtx.fillRect(-18, -15, 36, 45);
+            targetCtx.fillStyle = '#1e293b'; // Navy vest
+            targetCtx.fillRect(-18, -5, 36, 35);
+        } else { // 고등: 교복 재킷 + 큰 검은 백팩
+            targetCtx.fillStyle = '#0f172a'; // Huge backpack
+            targetCtx.fillRect(-32, -15, 64, 55);
+            targetCtx.fillStyle = '#312e81'; // Blazer
+            targetCtx.fillRect(-22, -15, 44, 60);
+            targetCtx.fillStyle = '#ffd700'; // Buttons
+            targetCtx.beginPath(); targetCtx.arc(-8, 10, 3.5, 0, Math.PI*2); targetCtx.fill();
+            targetCtx.beginPath(); targetCtx.arc(-8, 28, 3.5, 0, Math.PI*2); targetCtx.fill();
+        }
+
+        // 2. Head & Hair
+        targetCtx.fillStyle = '#fecaca'; // Skin
+        targetCtx.beginPath(); targetCtx.arc(0, -35, 26, 0, Math.PI*2); targetCtx.fill();
+        targetCtx.fillStyle = '#451a03'; // Hair
+        targetCtx.beginPath(); targetCtx.arc(0, -48, 27, Math.PI, 0); targetCtx.fill();
+        targetCtx.fillRect(-27, -48, 54, 18);
+
+        // 3. Face (눈코입 정교하게 묘사)
+        targetCtx.fillStyle = 'white'; // Sclera
+        targetCtx.beginPath(); targetCtx.arc(-11, -40, 7.5, 0, Math.PI*2); targetCtx.fill();
+        targetCtx.beginPath(); targetCtx.arc(11, -40, 7.5, 0, Math.PI*2); targetCtx.fill();
+        targetCtx.fillStyle = 'black'; // Pupils
+        targetCtx.beginPath(); targetCtx.arc(-11, -40, 4, 0, Math.PI*2); targetCtx.fill();
+        targetCtx.beginPath(); targetCtx.arc(11, -40, 4, 0, Math.PI*2); targetCtx.fill();
+        
+        targetCtx.strokeStyle = '#f87171'; targetCtx.lineWidth = 1.5; // Nose
+        targetCtx.beginPath(); targetCtx.moveTo(0, -38); targetCtx.lineTo(0, -32); targetCtx.stroke();
+        
+        targetCtx.strokeStyle = '#991b1b'; targetCtx.lineWidth = 2.5; // Mouth (Smile)
+        targetCtx.beginPath(); targetCtx.arc(0, -28, 9, 0.2*Math.PI, 0.8*Math.PI); targetCtx.stroke();
+
+        targetCtx.restore();
+    };
+
+    window.resizeCanvas = function() {
+        canvas = document.getElementById('game-canvas');
+        if(!canvas) return;
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+        window.drawHUDAvatar();
+    };
+
+    window.drawHUDAvatar = function() {
+        hudAvatarCanvas = document.getElementById('hud-avatar-canvas');
+        if(!hudAvatarCanvas) return;
+        aCtx = hudAvatarCanvas.getContext('2d');
+        aCtx.clearRect(0,0,100,100);
+        window.drawStudentCharacter(aCtx, 50, 60, window.state.difficulty, 1);
+    };
+
+    window.setDifficulty = function(d) {
+        window.state.difficulty = d;
+        document.querySelectorAll('#start-screen .btn-rpg').forEach(b => b.classList.remove('ring-4', 'ring-yellow-400'));
+        const btn = document.getElementById('diff-' + d);
+        if(btn) btn.classList.add('ring-4', 'ring-yellow-400');
+        window.drawHUDAvatar();
+    };
+
+    window.showPetSelect = function() {
+        const nameInput = document.getElementById('player-name');
+        window.state.player.name = nameInput.value || '모험가';
+        const startScreen = document.getElementById('start-screen');
+        startScreen.innerHTML = `
+            <div class="rpg-panel p-10 max-w-lg w-full text-center animate-pop">
+                <h2 class="title-font text-3xl mb-8 text-yellow-400">함께할 펫 선택</h2>
+                <div class="grid grid-cols-3 gap-4 mb-8">
+                    <div id="p-dog" class="p-4 bg-slate-800 border-2 border-transparent hover:border-yellow-400 rounded-xl cursor-pointer transition-all">🐕<br><span class="text-xs font-bold">강아지</span></div>
+                    <div id="p-cat" class="p-4 bg-slate-800 border-2 border-transparent hover:border-yellow-400 rounded-xl cursor-pointer transition-all">🐈<br><span class="text-xs font-bold">고양이</span></div>
+                    <div id="p-bird" class="p-4 bg-slate-800 border-2 border-transparent hover:border-yellow-400 rounded-xl cursor-pointer transition-all">🦜<br><span class="text-xs font-bold">앵무새</span></div>
+                </div>
+                <button id="start-game-btn-final" class="btn-rpg w-full py-4 text-xl shadow-xl">동작구 탐험 개시!</button>
+            </div>
+        `;
+        ['dog', 'cat', 'bird'].forEach(type => {
+            const el = document.getElementById('p-' + type);
+            el.onclick = () => window.initPet(type, type==='dog'?'🐕':(type==='cat'?'🐈':'🦜'), type==='dog'?'멍뭉이':(type==='cat'?'나비':'앵무'));
+        });
+        document.getElementById('start-game-btn-final').onclick = window.startGame;
+        window.initPet('dog','🐕','멍뭉이');
+    };
+
+    window.initPet = function(type, icon, name) {
+        window.state.pet.type = type; window.state.pet.icon = icon; window.state.pet.name = name;
+        document.querySelectorAll('#start-screen div > div').forEach(d => d.classList.remove('bg-yellow-900/40', 'border-yellow-400', 'scale-110'));
+        const el = document.getElementById('p-' + type);
+        if(el) el.classList.add('bg-yellow-900/40', 'border-yellow-400', 'scale-110');
+    };
+
+    window.startGame = function() {
+        document.getElementById('start-screen').classList.add('hidden');
+        document.getElementById('hud').classList.remove('hidden');
+        document.getElementById('location-badge').classList.remove('hidden');
+        if ('ontouchstart' in window) document.getElementById('mobile-controls').style.display = 'block';
+        window.state.player.x = canvas.width/2; window.state.player.y = canvas.height/2;
+        window.state.active = true;
+        window.updateHUD();
+        animate();
+    };
+
+    // --- [4] 게임 핵심 엔진 ---
+
+    window.createParticles = function(x, y, type) {
+        const emojis = { heart: '❤️', star: '⭐', music: '🎵', spark: '✨', bubble: '🧼', magic: '🌀', win: '👑' };
+        const emoji = emojis[type] || '✨';
+        for(let i=0; i<15; i++) {
+            const p = document.createElement('div');
+            p.className = 'particle text-3xl'; p.innerText = emoji;
+            p.style.left = x + 'px'; p.style.top = y + 'px';
+            const tx = (Math.random() - 0.5) * 400;
+            const ty = (Math.random() - 0.5) * 400 - 100;
+            p.style.setProperty('--tx', tx + 'px'); p.style.setProperty('--ty', ty + 'px');
+            document.body.appendChild(p);
+            setTimeout(() => p.remove(), 1200);
+        }
+    };
+
+    function drawBackground() {
+        const area = window.areaMap[window.state.currentArea];
+        const w = canvas.width, h = canvas.height;
+        const grad = ctx.createLinearGradient(0, 0, 0, h);
+        grad.addColorStop(0, area.color); grad.addColorStop(1, '#020617');
+        ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+
+        ctx.save(); ctx.globalAlpha = 0.2;
+        if(area.theme === 'river') {
+            ctx.strokeStyle = '#60a5fa'; ctx.lineWidth = 15;
+            for(let i=0; i<15; i++) { ctx.beginPath(); ctx.moveTo(0, h*0.6+i*40); ctx.bezierCurveTo(w/3, h*0.5+i*40, w*2/3, h*0.8+i*40, w, h*0.6+i*40); ctx.stroke(); }
+        } else if(area.theme === 'military') {
+            ctx.fillStyle = '#4ade80'; for(let i=0; i<8; i++) { ctx.beginPath(); ctx.moveTo(w*0.12*i, h); ctx.lineTo(w*0.12*i+100, h-180); ctx.lineTo(w*0.12*i-100, h-180); ctx.fill(); }
+        } else if(area.theme === 'green') {
+            ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.arc(w*0.85, h*0.2, 100, 0, Math.PI*2); ctx.fill();
+        }
+        ctx.restore();
+    }
+
+    function update() {
+        if (!window.state.active) return;
+        let dx = 0, dy = 0;
+        if (window.state.keys['w'] || window.state.keys['arrowup']) dy -= 1;
+        if (window.state.keys['s'] || window.state.keys['arrowdown']) dy += 1;
+        if (window.state.keys['a'] || window.state.keys['arrowleft']) dx -= 1;
+        if (window.state.keys['d'] || window.state.keys['arrowright']) dx += 1;
+
+        if (dx !== 0 || dy !== 0) {
+            const len = Math.sqrt(dx*dx + dy*dy);
+            window.state.player.x += (dx/len) * window.state.player.speed;
+            window.state.player.y += (dy/len) * window.state.player.speed;
+        }
+
+        const area = window.areaMap[window.state.currentArea];
+        if (window.state.player.x < 15 && area.w) transitionArea(area.w);
+        else if (window.state.player.x > canvas.width - 15 && area.e) transitionArea(area.e);
+        else if (window.state.player.y < 15 && area.n) transitionArea(area.n);
+        else if (window.state.player.y > canvas.height - 15 && area.s) transitionArea(area.s);
+
+        window.state.player.x = Math.max(5, Math.min(canvas.width - 5, window.state.player.x));
+        window.state.player.y = Math.max(5, Math.min(canvas.height - 5, window.state.player.y));
+
+        const reqCount = window.state.difficulty === 'low' ? 1 : (window.state.difficulty === 'mid' ? 2 : 3);
+        area.npcs.slice(0, reqCount).forEach(npc => {
+            if (window.state.player.solvedNpcs.includes(npc.id)) return;
+            if (Math.sqrt((window.state.player.x - npc.x)**2 + (window.state.player.y - npc.y)**2) < 70) startConversation(npc);
+        });
+    }
+
+    function transitionArea(target) {
+        window.state.active = false;
+        document.getElementById('transition-layer').style.opacity = '1';
+        setTimeout(() => {
+            window.state.currentArea = target;
+            document.getElementById('current-location-name').innerText = target;
+            if (window.state.player.x < 50) window.state.player.x = canvas.width - 130;
+            else if (window.state.player.x > canvas.width - 50) window.state.player.x = 130;
+            if (window.state.player.y < 50) window.state.player.y = canvas.height - 130;
+            else if (window.state.player.y > canvas.height - 50) window.state.player.y = 130;
+            document.getElementById('transition-layer').style.opacity = '0';
+            window.state.active = true; window.updateHUD();
+        }, 650);
+    }
+
+    function startConversation(npc) {
+        window.state.active = false;
+        const box = document.getElementById('dialog-box'); box.classList.remove('hidden');
+        document.getElementById('dialog-name').innerText = npc.name + " (" + npc.role + ")";
+        document.getElementById('dialog-text').innerText = npc.dialog;
+        box.onclick = () => { box.classList.add('hidden'); showQuiz(npc); };
+    }
+
+    function showQuiz(npc) {
+        const qBox = document.getElementById('quiz-box'); const feed = document.getElementById('quiz-feedback');
+        feed.classList.add('hidden'); qBox.classList.remove('hidden');
+        document.getElementById('quiz-question').innerText = npc.quiz.q;
+        const opts = document.getElementById('quiz-options'); opts.innerHTML = '';
+        npc.quiz.a.forEach((opt, i) => {
+            const btn = document.createElement('button'); btn.className = 'btn-rpg w-full py-5 text-left px-8 rounded-xl text-xl transition-all hover:pl-12 shadow-md';
+            btn.innerText = (i+1) + ". " + opt;
+            btn.onclick = () => {
+                if (i === npc.quiz.c) { qBox.classList.add('hidden'); solveSuccess(npc); }
+                else feed.classList.remove('hidden');
+            };
+            opts.appendChild(btn);
+        });
+    }
+
+    function solveSuccess(npc) {
+        window.state.player.solvedNpcs.push(npc.id); window.state.player.inventory.push(npc.quiz.item); window.state.player.exp += 35;
+        const rb = document.getElementById('reward-box'); document.getElementById('reward-name').innerText = "[" + npc.quiz.item + "]";
+        rb.style.display = 'block'; setTimeout(() => { rb.style.display = 'none'; }, 2500);
+        if(window.state.player.exp >= 100) levelUp();
+        window.updateHUD(); window.state.active = true; checkGameEnd();
+    }
+
+    function levelUp() {
+        window.state.player.level++; window.state.player.exp = 0; window.state.player.speed += 1.2;
+        const div = document.createElement('div'); div.className = 'level-up-msg title-font text-8xl text-center animate-pop';
+        div.innerHTML = "LEVEL UP!<br><span class='text-3xl text-white'>발걸음이 더 가벼워졌습니다!</span>";
+        document.body.appendChild(div); window.createParticles(window.innerWidth/2, window.innerHeight/2, 'win');
+        setTimeout(() => div.remove(), 2500);
+    }
+
+    function checkGameEnd() {
+        const totalReq = Object.keys(window.areaMap).length * (window.state.difficulty === 'low' ? 1 : (window.state.difficulty === 'mid' ? 2 : 3));
+        if (window.state.player.solvedNpcs.length >= totalReq) {
+            window.state.active = false; document.getElementById('ending-modal').style.display = 'flex';
+            document.getElementById('ending-player-name').innerText = window.state.player.name;
+        }
+    }
+
+    window.challengeNext = function() {
+        window.state.difficulty = (window.state.difficulty === 'low' ? 'mid' : 'high');
+        window.state.player.solvedNpcs = []; window.state.player.exp = 0; window.state.player.level = 1;
+        document.getElementById('ending-modal').style.display = 'none'; window.startGame();
+    };
+
+    // --- [5] UI 및 펫 업데이트 ---
+
+    window.updateHUD = function() {
+        document.getElementById('hud-name-txt').innerText = window.state.player.name;
+        document.getElementById('hud-level').innerText = window.state.player.level;
+        document.getElementById('exp-bar').style.width = window.state.player.exp + '%';
+        document.getElementById('hud-pet-icon').innerText = window.state.pet.icon;
+        document.getElementById('hud-pet-name').innerText = window.state.pet.name;
+        document.getElementById('hud-pet-affinity').innerText = window.state.pet.affinity;
+        document.getElementById('affinity-bar').style.width = window.state.pet.affinity + '%';
+        
+        document.getElementById('pet-display-icon').innerText = window.state.pet.icon;
+        document.getElementById('pet-display-name').innerText = window.state.pet.name;
+        document.getElementById('pet-affinity-val').innerText = window.state.pet.affinity;
+
+        const ag = document.getElementById('pet-action-grid'); ag.innerHTML = '';
+        const unlocked = Math.min(3 + (window.state.player.level - 1) + Math.floor(window.state.itemsUsedTotal / 3), 9);
+        const actions = window.petActions[window.state.pet.type];
+        for(let i=0; i<unlocked; i++) {
+            const b = document.createElement('button'); b.className = 'btn-rpg py-2 text-xs shadow-inner';
+            b.innerText = actions[i]; b.onclick = () => window.petInteraction(actions[i], i); ag.appendChild(b);
+        }
+        window.drawHUDAvatar();
+    };
+
+    window.showInventory = function() {
+        const m = document.getElementById('inventory-modal'); m.style.display = 'flex';
+        const g = document.getElementById('item-grid'); g.innerHTML = '';
+        window.state.player.inventory.forEach((n, i) => {
+            const s = document.createElement('div'); s.className = `w-full h-16 bg-slate-800 rounded-xl border-2 border-yellow-700 flex items-center justify-center cursor-pointer hover:bg-yellow-500/20 transition-all`;
+            s.innerHTML = `<span class="text-3xl">🎁</span>`;
+            s.onclick = () => {
+                const d = document.getElementById('item-detail'); d.classList.remove('hidden');
+                document.getElementById('detail-name').innerText = n;
+                document.getElementById('detail-desc').innerText = window.itemLibrary[n].d;
+                document.getElementById('use-btn').onclick = () => {
+                    window.state.player.inventory.splice(i, 1); window.state.itemsUsedTotal++;
+                    window.state.pet.affinity = Math.min(100, window.state.pet.affinity + 20);
+                    window.createParticles(window.innerWidth/2 + 200, window.innerHeight/2, 'heart');
+                    window.updateHUD(); window.showInventory(); d.classList.add('hidden');
+                };
+            };
+            g.appendChild(s);
+        });
+        window.updateHUD();
+    };
+
+    window.showWorldMap = function() { document.getElementById('map-modal').style.display = 'flex'; drawWorldMap(); };
+    function drawWorldMap() {
+        worldCanvas.width = 800; worldCanvas.height = 450; wCtx.clearRect(0,0,800,450);
+        const c = { '노량진동': [300, 100], '대방동': [150, 150], '본동': [450, 120], '흑석동': [600, 100], '상도동': [400, 300], '신대방동': [150, 400], '사당동': [550, 400], '동작동': [600, 250] };
+        wCtx.strokeStyle = 'rgba(255,255,255,0.2)'; wCtx.lineWidth = 2;
+        Object.entries(c).forEach(([n, p]) => {
+            const a = window.areaMap[n]; if(!a) return;
+            ['n','s','w','e'].forEach(d => { const r = a[d]; if(r && c[r]) { wCtx.beginPath(); wCtx.moveTo(p[0], p[1]); wCtx.lineTo(c[r][0], c[r][1]); wCtx.stroke(); } });
+        });
+        Object.keys(c).forEach(n => {
+            const p = c[n]; const req = window.state.difficulty === 'low' ? 1 : (window.state.difficulty === 'mid' ? 2 : 3);
+            const clr = window.areaMap[n].npcs.slice(0, req).every(x => window.state.player.solvedNpcs.includes(x.id));
+            wCtx.fillStyle = n === window.state.currentArea ? '#fbbf24' : (clr ? '#22c55e' : '#1e293b');
+            wCtx.beginPath(); wCtx.arc(p[0], p[1], 24, 0, Math.PI*2); wCtx.fill();
+            wCtx.strokeStyle = '#ffd700'; wCtx.lineWidth = (n === window.state.currentArea) ? 4 : 1; wCtx.stroke();
+            wCtx.fillStyle = 'white'; wCtx.font = 'bold 14px Arial'; wCtx.textAlign = 'center'; wCtx.fillText(n + (clr ? ' ✅' : ''), p[0], p[1] + 50);
+        });
+    }
+
+    window.showHelp = function() {
+        const d = document.createElement('div'); d.className = 'modal-overlay'; d.style.display = 'flex';
+        d.innerHTML = `<div class="rpg-panel p-10 max-w-lg w-full m-4 pointer-events-auto shadow-2xl">
+            <h2 class="title-font text-4xl text-yellow-400 mb-8 text-center">동작 탐험 가이드</h2>
+            <div class="space-y-5 text-gray-200 text-lg">
+                <p>● <span class="text-yellow-400 font-bold">이동:</span> 방향키 또는 모바일 버튼 조작</p>
+                <p>● <span class="text-yellow-400 font-bold">대화:</span> NPC 근처로 가서 역사 이야기를 들으세요.</p>
+                <p>● <span class="text-yellow-400 font-bold">배움:</span> 대화 속 유래를 듣고 정답을 맞추세요.</p>
+                <p>● <span class="text-yellow-400 font-bold">펫:</span> 가방(I)에서 아이템을 주어 레벨업!</p>
+            </div>
+            <button onclick="this.parentElement.parentElement.remove(); window.state.active = true;" class="btn-rpg w-full py-4 mt-10 text-2xl shadow-lg">확인</button>
+        </div>`;
+        document.body.appendChild(d); window.state.active = false;
+    };
+
+    window.closeModals = function() { 
+        document.querySelectorAll('.modal-overlay').forEach(m => { if(m.id !== 'ending-modal') m.style.display = 'none'; }); 
+        window.state.active = true; 
+    };
+
+    function draw() {
+        drawBackground();
+        const area = window.areaMap[window.state.currentArea];
+        ctx.fillStyle = 'white'; ctx.font = 'bold 22px Noto Sans KR'; ctx.textAlign = 'center';
+        if(area.n) ctx.fillText("▲ " + area.n, canvas.width/2, 45);
+        if(area.s) ctx.fillText("▼ " + area.s, canvas.width/2, canvas.height - 45);
+        if(area.w) { ctx.textAlign = 'left'; ctx.fillText("◀ " + area.w, 25, canvas.height/2); }
+        if(area.e) { ctx.textAlign = 'right'; ctx.fillText(area.e + " ▶", canvas.width - 25, canvas.height/2); }
+
+        const req = window.state.difficulty === 'low' ? 1 : (window.state.difficulty === 'mid' ? 2 : 3);
+        area.npcs.slice(0, req).forEach(npc => {
+            const s = window.state.player.solvedNpcs.includes(npc.id);
+            ctx.font = '55px Arial'; ctx.textAlign = 'center';
+            ctx.fillText(s ? '✅' : npc.icon, npc.x, npc.y);
+            ctx.fillStyle = 'white'; ctx.font = 'bold 18px Noto Sans KR';
+            ctx.fillText(npc.name, npc.x, npc.y + 40);
+        });
+        
+        window.drawStudentCharacter(ctx, window.state.player.x, window.state.player.y, window.state.difficulty, 1);
+        
+        const px = window.state.player.x - 55 + Math.cos(Date.now()/400)*12;
+        const py = window.state.player.y + 20 + Math.sin(Date.now()/250)*10;
+        ctx.font = '45px Arial'; ctx.fillText(window.state.pet.icon, px, py);
+    }
+
+    function animate() { update(); draw(); requestAnimationFrame(animate); }
+
+    window.onload = function() {
+        canvas = document.getElementById('game-canvas'); 
+        if(canvas) ctx = canvas.getContext('2d', { alpha: false });
+        worldCanvas = document.getElementById('world-map-canvas'); 
+        if(worldCanvas) wCtx = worldCanvas.getContext('2d');
+        
+        window.resizeCanvas();
+        
+        // 메인 메뉴 및 HUD 버튼 이벤트 바인딩
+        document.getElementById('diff-low').onclick = () => window.setDifficulty('low');
+        document.getElementById('diff-mid').onclick = () => window.setDifficulty('mid');
+        document.getElementById('diff-high').onclick = () => window.setDifficulty('high');
+        document.getElementById('start-pet-btn').onclick = window.showPetSelect;
+        document.getElementById('help-btn').onclick = window.showHelp;
+        document.getElementById('map-btn-hud').onclick = window.showWorldMap;
+        document.getElementById('inv-btn-hud').onclick = window.showInventory;
+        document.getElementById('help-btn-hud').onclick = window.showHelp;
+        document.getElementById('main-btn-hud').onclick = () => window.location.reload();
+        document.getElementById('close-inv-btn').onclick = window.closeModals;
+        document.getElementById('close-map-btn').onclick = window.closeModals;
+        document.getElementById('ending-home-btn').onclick = () => window.location.reload();
+        document.getElementById('btn-challenge').onclick = window.challengeNext;
+
+        window.addEventListener('resize', window.resizeCanvas);
+        window.addEventListener('keydown', e => { 
+            window.state.keys[e.key.toLowerCase()] = true; 
+            if(e.key.toLowerCase() === 'm') window.showWorldMap(); if(e.key.toLowerCase() === 'i') window.showInventory(); 
+        });
+        window.addEventListener('keyup', e => window.state.keys[e.key.toLowerCase()] = false);
+
+        const bM = (id, key) => {
+            const b = document.getElementById(id); if(!b) return;
+            b.addEventListener('touchstart', e => { e.preventDefault(); window.state.keys[key] = true; });
+            b.addEventListener('touchend', e => { e.preventDefault(); window.state.keys[key] = false; });
+        };
+        bM('m-up', 'w'); bM('m-down', 's'); bM('m-left', 'a'); bM('m-right', 'd');
+        window.setDifficulty('mid');
+    };
+</script>
+</body>
+</html>
